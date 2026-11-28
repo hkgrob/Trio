@@ -52,7 +52,7 @@ def redact(value, key=''):
         return '[redacted credential]'
     if isinstance(value, dict):
         if re.search(r'token|secret|password|credential|api.?key|nightscout.?url|server.?url|username|email', str(value.get('name', '')), re.I):
-            return {**value, 'value': '[redacted credential or connection detail]'}
+            return {k: '[redacted credential or connection detail]' if k == 'value' else redact(v, k) for k, v in value.items()}
         return {k: redact(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v, key) for v in value]
@@ -89,7 +89,7 @@ def prepare_context(question, report, history=None, nightscout=None):
         if isinstance(turn, dict) and turn.get('role') in ('user', 'assistant') and isinstance(turn.get('content'), str):
             safe_history.append({'role': turn['role'], 'content': redact(turn['content'][:12000])})
     snapshot = None
-    if nightscout:
+    if isinstance(nightscout, dict):
         # The connector's credential and full raw status payloads never enter model context.
         snapshot = sanitize({k: nightscout.get(k) for k in ['summary', 'warnings', 'read_only_verified']})
     payload = {'question': question, 'configuration': safe_report, 'current_sources': sources, 'history': safe_history, 'nightscout': snapshot}
@@ -215,9 +215,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/':
             self.send_response(302); self.send_header('Location', '/knowledge/explorer.html'); self.end_headers(); return
         target = (ROOT / path.lstrip('/')).resolve()
-        if not target.is_relative_to(ROOT.resolve()) or path.split('/')[1] not in ('knowledge', 'updated-docs') or any(part in ('private', '.venv-docs') for part in target.parts) or target.suffix in ('.sqlite', '.db'):
+        if not target.is_relative_to(ROOT.resolve()) or path.split('/')[1] not in ('knowledge', 'updated-docs') or not target.is_file() or any(part in ('private', '.venv-docs') for part in target.parts) or target.suffix in ('.sqlite', '.db'):
             return self.reply(404, {'error': 'File unavailable.'})
         return super().do_GET()
+
+    def do_HEAD(self):
+        return self.reply(405, {'error': 'Use GET to read app resources.'})
 
     def end_headers(self):
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -260,6 +263,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if path == '/api/handoff':
                         result = {'prompt': prompt, 'url': 'https://grok.com/', 'mode': 'web-handoff', 'sources': sources}
                     else:
+                        if not any(p['id'] == body.get('provider') and p['available'] and p['mode'] == 'account' for p in (self.server.provider_cache or [])):
+                            raise ValueError('The selected account is unavailable. Sign in and restart the local app.')
                         answer = run_provider(body.get('provider'), prompt, cancelled)
                         result = {'response': validate_answer(answer, sources, report), 'sources': sources, 'provider': body.get('provider')}
                 else:

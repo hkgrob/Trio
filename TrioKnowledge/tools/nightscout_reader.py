@@ -2,6 +2,7 @@
 import datetime as dt
 import ipaddress
 import json
+import math
 import socket
 import urllib.error
 import urllib.parse
@@ -46,11 +47,15 @@ def read_json(url, headers=None):
         raise NightscoutError(f'Nightscout returned HTTP {error.code}. Check the site, token permissions and selected dates.') from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise NightscoutError('Could not read Nightscout securely. Check connectivity and the HTTPS certificate.') from None
+    except NightscoutError:
+        raise
     except (ValueError, UnicodeError):
         raise NightscoutError('Nightscout did not return valid JSON.') from None
 
 
 def readonly_permissions(auth):
+    if not isinstance(auth, dict):
+        raise NightscoutError('Nightscout returned an unexpected authorization response.')
     groups = auth.get('permissionGroups')
     if not isinstance(groups, list) or not groups or any(not isinstance(group, list) for group in groups):
         raise NightscoutError('Nightscout did not expose verifiable token permissions; read-only access cannot be confirmed.')
@@ -77,7 +82,7 @@ def iso(value):
 
 def timestamp(record):
     value = record.get('date')
-    if isinstance(value, (float, int)):
+    if type(value) in (float, int) and math.isfinite(value):
         return value
     for key in ('created_at', 'dateString', 'timestamp'):
         value = record.get(key)
@@ -109,7 +114,7 @@ def summarize(data, start, end):
     for entry in data.get('entries', []):
         time = timestamp(entry)
         value = entry.get('sgv')
-        if entry.get('type', 'sgv') != 'sgv' or not isinstance(value, (int, float)) or value <= 0 or time is None or not start <= time < end:
+        if entry.get('type', 'sgv') != 'sgv' or type(value) not in (int, float) or not math.isfinite(value) or value <= 0 or time is None or not start <= time < end:
             invalid += 1
             continue
         if time in grouped:
@@ -133,10 +138,20 @@ def summarize(data, start, end):
         else:
             above += covered
     treatments = data.get('treatments', [])
-    in_range = [t for t in treatments if timestamp(t) is not None and start <= timestamp(t) < end]
+    in_range, seen = [], set()
+    for treatment in treatments:
+        when = timestamp(treatment)
+        if when is None or not start <= when < end:
+            continue
+        identifier = treatment.get('_id') or treatment.get('identifier')
+        if identifier and identifier in seen:
+            continue
+        if identifier:
+            seen.add(identifier)
+        in_range.append(treatment)
     insulin = sum(t['insulin'] for t in in_range if isinstance(t.get('insulin'), (int, float)) and t['insulin'] > 0)
     carbs = sum(t['carbs'] for t in in_range if isinstance(t.get('carbs'), (int, float)) and t['carbs'] > 0)
-    statuses = data.get('devicestatus', [])
+    statuses = [row for row in data.get('devicestatus', []) if (time := timestamp(row)) is not None and start <= time < end]
     latest = max(statuses, key=lambda x: timestamp(x) or 0, default=None)
     enacted = sum(isinstance(s.get('openaps'), dict) and bool(s['openaps'].get('enacted')) for s in statuses)
     return {'start_utc': iso(start), 'end_utc': iso(end), 'glucose_samples': len(points),
@@ -147,7 +162,10 @@ def summarize(data, start, end):
                                     'above_180_percent': round(100 * above / duration, 1) if duration else None},
             'recorded_insulin_units': round(insulin, 3), 'recorded_carbs_grams': round(carbs, 1),
             'treatment_records': len(in_range), 'device_status_records': len(statuses),
-            'status_records_with_enacted_data': enacted, 'latest_status': sanitize(latest),
+            'status_records_with_enacted_data': enacted,
+            'latest_status_at': iso(timestamp(latest)) if latest else None,
+            'recent_treatments': [{'at': iso(timestamp(row)), **{key: row[key] for key in ('eventType', 'insulin', 'carbs', 'duration', 'targetBottom', 'targetTop') if key in row}}
+                                  for row in sorted(in_range, key=timestamp, reverse=True)[:30]],
             'excluded_glucose_records': invalid, 'duplicate_glucose_timestamps': duplicates,
             'conflicting_glucose_timestamps': conflicts,
             'limits': ['Glucose coverage is time-weighted with each reading covering at most five minutes. Uncovered time is excluded from band percentages.',
@@ -196,7 +214,7 @@ def pull(url, token, start_iso, end_iso, reader=read_json, normalize=normalize_u
                     query[f'find[{field}][$gte]'] = str(int(left)) if field == 'date' else iso(left)
                 query[f'find[{field}][$lt]'] = str(int(right)) if field == 'date' else iso(right)
                 records = reader(base + '/api/v1/' + collection + '.json?' + urllib.parse.urlencode(query), headers)
-                if not isinstance(records, list):
+                if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
                     raise NightscoutError('Nightscout returned an unexpected collection format.')
                 if len(records) >= 1000:
                     warnings.append(collection + ': a response reached the 1,000-record limit; this collection may be incomplete. Import a shorter range.')

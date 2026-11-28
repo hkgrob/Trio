@@ -84,7 +84,7 @@ assert.equal(get('answer').innerHTML,'','clearing private settings also clears a
     assert.equal(get('settings-results').innerHTML,'','cleared uploads cannot restore stale private reports');
     assert.equal(get('upload-status').textContent,'Settings cleared from this tab.');
     for (const name of ['browser-kb.js','explorer-app.js']) {
-        assert.doesNotMatch(fs.readFileSync(path.join(__dirname,name),'utf8'),/\b(?:fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB)\b/);
+        assert.doesNotMatch(fs.readFileSync(path.join(__dirname,name),'utf8'),/\b(?:localStorage|sessionStorage|indexedDB)\b/);
     }
-    console.log('Explorer checks passed: graph search/filter, question answers/citations, upload/evaluate, settings-aware questions, clear, parser errors and stale-upload cancellation. No network/storage APIs.');
+    console.log('Explorer checks passed: graph, upload, reference answers, clearing and stale-upload cancellation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

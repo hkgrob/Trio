@@ -6,6 +6,18 @@ The **updated documentation edition is now the accepted current reference** for 
 
 ## Start here
 
+**[Open the connected workspace](http://127.0.0.1:8765/knowledge/explorer.html).** To start it again, run:
+
+```sh
+python3 /Users/robertweir/Dev/Trio/TrioKnowledge/tools/local_app.py
+```
+
+Load your export under **Review your configuration**. The report includes schedules, programmed daily basal, baseline limits, active and overridden controls, preset context, missing evidence and the full row inventory. Use the readable Markdown or JSON report downloads to keep a copy.
+
+Under **Answer provider**, choose **ChatGPT** or **Claude** for a cited answer and follow-up questions about the loaded export. The bridge uses the signed-in Codex or Claude Code account, respectively. Asking sends the prepared configuration, relevant current-document excerpts and recent turns to the chosen provider. **Grok** prepares a context preview to copy into the signed-in Grok website. Reference search and the configuration report also work in the offline HTML.
+
+Under **Nightscout**, enter the public HTTPS site URL and a Nightscout access token granted only the `readable` role, then choose a range of up to 14 days. The connector verifies effective permissions before fetching entries, treatments, profiles and device status. The token goes to the specified Nightscout site for authentication. The optional **Include the Nightscout summary** checkbox includes date coverage, glucose summaries and recent treatment context in provider questions. Partial imports show collection-specific warnings. Settings review is available with or without history.
+
 - [Ask questions and evaluate a settings file in the graph](knowledge/explorer.html): enter a question or choose an English Trio CSV / settings JSON. Processing happens entirely in browser memory. Answers use cited reviewed findings and retrieved passages; loaded settings can inform configuration questions. Clear settings removes the working report and answers, and downloading an evaluation is optional.
 - [Full updated documentation edition](updated-docs/index.html): all 104 original Markdown documents plus a new Settings Export guide, with 19 changed/new pages, highlighted revised blocks and per-page red/green diffs. [All changes](updated-docs/all-changes.diff) and [coverage manifest](updated-docs/manifest.json) are included. This is a local 1.0.2 alignment draft; inherited device procedures/screenshots have not all been revalidated.
 - [Historical documentation comparison](review/DOCUMENTATION-UPDATE-REPORT.md): the original findings and evidence used to prepare the accepted updated edition. These are not open mismatch flags in the graph.

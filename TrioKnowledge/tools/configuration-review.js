@@ -13,7 +13,7 @@ const TrioConfiguration = (() => {
         export:'configuration/settings/export-settings.md', notifications:'configuration/settings/notifications/trio-notifications.md'
     };
     const doc = name => ({path:'updated-docs/source/docs/'+references[name],url:'../updated-docs/site/'+references[name].replace(/\.md$/,'.html')});
-    const sensitive = name => /secret|password|credential|api.?key|access.?token|auth.?token|authorization|nightscout.?url|server.?url|username|email/i.test(name);
+    const sensitive = name => /secret|password|credential|api.?key|\btoken\b|access.?token|auth.?token|authorization|nightscout.?url|server.?url|username|email/i.test(name);
     function redact(value, name='') {
         if (sensitive(name)) return '[redacted credential or connection detail]';
         if (Array.isArray(value)) return value.map(v=>redact(v,name));
@@ -33,7 +33,7 @@ const TrioConfiguration = (() => {
     const scheduleKinds = {'Basal Rates':'basal','Insulin Sensitivities':'isf','Carb Ratios':'carbRatio','Glucose Targets':'target'};
     const formatNumber = n => Number(Number(n).toFixed(4));
     function review(text, filename, catalog, fields, release) {
-        const rows=[], schedules={basal:[],isf:[],carbRatio:[],target:[]}, presets=[], metadata={}, scalars={}, customFindings=[], duplicates=new Set(), counts={};
+        const rows=[], schedules={basal:[],isf:[],carbRatio:[],target:[]}, presets=[], metadata=Object.create(null), scalars=Object.create(null), customFindings=[], duplicates=new Set(), counts=Object.create(null);
         const alias = new Map();
         for (const field of catalog) for (const key of [field.name,field.json_key,field.id,field.model+'.'+field.json_key]) alias.set(key,field);
         function add(level,code,title,message,evidence=[],settings=[]) { customFindings.push({level,code,title,message,evidence,settings}); }
@@ -69,7 +69,7 @@ const TrioConfiguration = (() => {
                 if (cells.length!==headers.length) throw Error('CSV column count does not match the header.');
                 const item=Object.fromEntries(headers.map((h,i)=>[h,cells[i]]));
                 const row=retain({category:item['Setting Category'],subcategory:item.Subcategory,name:item['Setting Name'],value:item.Value,unit:item.Unit,assessment:'context'});
-                const name=row.name, unit=row.unit, raw=String(row.value), kind=scheduleKinds[row.subcategory];
+                const name=row.name, unit=row.unit, raw=String(row.value), kind=Object.hasOwn(scheduleKinds,row.subcategory)?scheduleKinds[row.subcategory]:null;
                 if (row.category==='Metadata'&&name!=='Dosing Mode') { metadata[name]=row.value;row.assessment='metadata';continue; }
                 if (sensitive(name)) { row.assessment='redacted';continue; }
                 if (kind) {
@@ -84,8 +84,8 @@ const TrioConfiguration = (() => {
                     if (rawStored!=='Disabled') scalar('sigmoid',rawStored==='Sigmoid',{assessment:'interpreted'});
                     continue;
                 }
-                const mapping=fields[name];
-                const key=mapping?.name || base.csvNames[name];
+                const mapping=Object.hasOwn(fields,name)?fields[name]:null;
+                const key=mapping?.name || (Object.hasOwn(base.csvNames,name)?base.csvNames[name]:null);
                 if (!key) continue;
                 let value;
                 if (key==='dosingMode') value=({'Closed Loop':'closed','Open Loop':'open','Low Glucose Suspend':'lowGlucoseSuspend','Basal Testing':'basalTesting'})[rawStored]||rawStored;
@@ -112,11 +112,12 @@ const TrioConfiguration = (() => {
                     const array=Array.isArray(value)?value:value?.schedule||value?.sensitivities||value?.targets;
                     if (!Array.isArray(array)) {entry(key,value,'Therapy');continue;}
                     const unit=value?.units||'mg/dL';
+                    if (!array.length) {entry(key,value,'Therapy');continue;}
                     for (const part of array) {
-                        const raw=part.rate??part.ratio??part.sensitivity??part.low??part.value;
-                        const row=retain({category:'Therapy',subcategory:kind,name:key+' ('+(part.start??part.time??'')+')',value:raw,unit,assessment:'context'});
+                        const raw=part?.rate??part?.ratio??part?.sensitivity??part?.low??part?.value;
+                        const row=retain({category:'Therapy',subcategory:kind,name:key+' ('+(part?.start??part?.time??'')+')',value:raw??part,unit,assessment:'context'});
                         const converted=(kind==='isf'||kind==='target')&&/^mmol/i.test(unit)&&typeof raw==='number'?raw*18:raw;
-                        schedule(kind,part.start??part.time??'',converted,unit,row);
+                        schedule(kind,part?.start??part?.time??'',converted,unit,row);
                     }
                 } else if (/presets/i.test(key)) { const row=retain({category:'Presets',subcategory:key,name:key,value,unit:'',assessment:'preset'});presets.push(row); }
                 else if (key==='metadata'&&value&&typeof value==='object') { for(const [k,v] of Object.entries(value)){metadata[k]=redact(v,k);retain({category:'Metadata',subcategory:'',name:k,value:v,unit:'',assessment:'metadata'});} }
